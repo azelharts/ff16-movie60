@@ -129,6 +129,7 @@ typedef struct Proxy {
     // stats
     int misses, served, copied, lateWaits, forcedWaits;
     double maxLateMs;
+    int countedPlaying;            // counted in g_playing (frame cap raised while > 0)
     // diagnostics: guard page on the first page of each set's Y plane detects when the game reads it
     volatile LONG armed[2];
     volatile LONG content[2];      // virtual frame currently stored in each set
@@ -535,6 +536,86 @@ static int find_alloc(const uint8_t *ptr, AllocRec *out) {
     return found;
 }
 
+// ---------------------------------------------------------------- frame cap while a video plays
+// The game draws videos at its normal frame cap; with a 30 cap only every other 60 fps frame is shown.
+// ffxvi.exe has a small "set frame rate limit" function (found via FFXVIFix's Custom Framerate pattern,
+// at +0x2173ac in the current build):
+//     mov rax,[rip+settingsGlobal] ; ... store edx/edx>>32 to settings+0x105010+0x1f8/0x1fc
+//     mov rcx,[rip+rendererGlobal] ; ... store rdx to renderer+0x1ab0, set dirty bit
+// It takes the cap as rdx = (denominator << 32) | numerator (30 fps = 120/4) and ignores rcx.
+// We call it to raise the cap to 60 while a converted video plays and restore the old value after.
+typedef void (*SetFrameRate_t)(U unused, U rational);
+static SetFrameRate_t g_setFrameRate;
+static U *g_frSettingsGlobal;            // address of the settings object pointer
+static int g_raiseCap = 1, g_videoCap = 60;
+static LONG g_playing;                   // converted videos currently playing
+static U g_savedRational;
+static int g_capRaised;
+
+static uint8_t *find_pattern(const char *pat) {
+    uint8_t bytes[64]; int mask[64], n = 0;
+    for (const char *s = pat; *s && n < 64;) {
+        while (*s == ' ') s++;
+        if (!*s) break;
+        if (s[0] == '?') { mask[n] = 0; bytes[n++] = 0; s += (s[1] == '?') ? 2 : 1; }
+        else { mask[n] = 1; bytes[n++] = (uint8_t)strtoul(s, (char **)&s, 16); }
+    }
+    BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        uint8_t *p = base + sec->VirtualAddress, *end = p + sec->Misc.VirtualSize - n;
+        for (; p < end; p++) {
+            int k = 0;
+            while (k < n && (!mask[k] || p[k] == bytes[k])) k++;
+            if (k == n) return p;
+        }
+    }
+    return NULL;
+}
+
+static void init_frame_cap(void) {
+    if (!g_raiseCap) return;
+    uint8_t *hit = find_pattern("48 ?? ?? ?? ?? 48 ?? ?? ?? ?? ?? ?? 48 ?? ?? 4D ?? ?? 4C ?? ?? 74 ??");
+    // the pattern starts at the 2nd instruction; the function begins with mov rax,[rip+disp32] (48 8B 05)
+    uint8_t *fn = hit ? hit - 7 : NULL;
+    if (!fn || fn[0] != 0x48 || fn[1] != 0x8B || fn[2] != 0x05 || fn[-1] != 0xC3) {
+        mlog("frame cap: setter not found (pattern %s) - videos will use the game's own cap", hit ? "matched, layout differs" : "not found");
+        return;
+    }
+    int32_t disp; memcpy(&disp, fn + 3, 4);
+    g_frSettingsGlobal = (U *)(fn + 7 + disp);
+    g_setFrameRate = (SetFrameRate_t)fn;
+    mlog("frame cap: setter at exe+0x%llx, settings pointer at exe+0x%llx",
+         (unsigned long long)(fn - (uint8_t *)GetModuleHandleA(NULL)),
+         (unsigned long long)((uint8_t *)g_frSettingsGlobal - (uint8_t *)GetModuleHandleA(NULL)));
+}
+
+static void video_started(Proxy *p) {
+    if (p->countedPlaying) return;
+    p->countedPlaying = 1;
+    if (InterlockedIncrement(&g_playing) != 1 || !g_setFrameRate || !g_frSettingsGlobal) return;
+    U settings = *g_frSettingsGlobal;
+    if (!settings) return;
+    uint32_t *cur = (uint32_t *)(settings + 0x105010 + 0x1f8);
+    uint32_t num = cur[0], den = cur[1];
+    if (!den || (double)num / den >= g_videoCap - 0.5) { mlog("frame cap: already %u/%u, leaving it", num, den); return; }
+    g_savedRational = ((U)den << 32) | num;
+    g_setFrameRate(0, ((U)100 << 32) | (U)(g_videoCap * 100));
+    g_capRaised = 1;
+    mlog("frame cap: raised from %u/%u (%.2f fps) to %d fps for the video", num, den, (double)num / den, g_videoCap);
+}
+
+static void video_ended(Proxy *p) {
+    if (!p->countedPlaying) return;
+    p->countedPlaying = 0;
+    if (InterlockedDecrement(&g_playing) != 0 || !g_capRaised) return;
+    g_setFrameRate(0, g_savedRational);
+    g_capRaised = 0;
+    mlog("frame cap: restored to %u/%u", (uint32_t)g_savedRational, (uint32_t)(g_savedRational >> 32));
+}
+
 // ---------------------------------------------------------------- hooks
 #define PASS(n) static U hook_##n(U a, U b, U c, U d, U e, U f, U g, U h) { ensure(); return real_##n(a, b, c, d, e, f, g, h); }
 PASS(BinkFreeGlobals) PASS(BinkOpenDirectSound) PASS(BinkRequestStopAsyncThread)
@@ -582,6 +663,7 @@ static U hook_BinkClose(U a, U b, U c, U d, U e, U f, U g, U h) {
     for (int i = 0; i < MAX_PROXIES; i++) if (g_proxies[i] == p) g_proxies[i] = NULL;
     LeaveCriticalSection(&g_pxLock);
     U r = real_BinkClose(p->real, b, c, d, e, f, g, h);
+    video_ended(p);
     destroy_proxy(p);
     return r;
 }
@@ -703,6 +785,7 @@ static U hook_BinkNextFrame(U a, U b, U c, U d, U e, U f, U g, U h) {
     if (!p) return real_BinkNextFrame(a, b, c, d, e, f, g, h);
     U r = 0;
     if (p->v + 1 > 2 * p->N - 1) { sync_fake(p); return 0; }
+    video_started(p);                                 // first advance = playback really started
     p->v++;                                           // real Bink is advanced in DoAsync, not here
     sync_fake(p);
     double t = now_ms();
@@ -793,8 +876,12 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
     // buffers in v0.5 - the game's own exception handling sees the guard fault first.
     g_diag = GetPrivateProfileIntA("Main", "Diagnostics", 0, ini);
     g_buffers = GetPrivateProfileIntA("Main", "PictureBuffers", 4, ini);
-    mlog("FF16Movie60 0.9 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d", g_enabled, g_dataDir, g_buffers, g_ringFrames, g_diag);
+    g_raiseCap = GetPrivateProfileIntA("FrameCap", "RaiseDuringVideos", 1, ini);
+    g_videoCap = GetPrivateProfileIntA("FrameCap", "VideoFrameCap", 60, ini);
+    mlog("FF16Movie60 0.10 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
+         g_enabled, g_dataDir, g_buffers, g_ringFrames, g_diag, g_raiseCap, g_videoCap);
     patch_delay_iat();
+    init_frame_cap();
     if (g_diag) AddVectoredExceptionHandler(1, guard_veh);
     // Present counting crashed the game at startup in v0.4 (conflict with DLSS/Streamline or
     // FFXVIFix hooks), so it is opt-in and off by default.
