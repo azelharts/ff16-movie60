@@ -1,0 +1,19 @@
+# Game-derived and generated data (large / not ours to publish)
+samples/
+poc/
+work/
+*.bk2
+*.yuv
+config.xml.backup*
+
+# Build output and downloaded tools
+tools/*
+!tools/FF16Movie60.ini
+!tools/FF16BinkTrace.ini
+*.exe
+*.asi
+*.dll
+*.lib
+*.pdb
+*.obj
+__pycache__/
