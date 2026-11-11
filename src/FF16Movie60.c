@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #define COBJMACROS
 #include <dxgi.h>
+#include "mfsource.c"
 
 typedef uintptr_t U;
 typedef U (*Fn8)(U, U, U, U, U, U, U, U);
@@ -57,6 +58,7 @@ static void mlog(const char *fmt, ...) {
     X(BinkStartAsyncThread) X(BinkWaitStopAsyncThread)
 #define DECL_REAL(n) static Fn8 real_##n;
 BINK_FUNCS(DECL_REAL)
+static Fn8 real_BinkSetVideoOnOff;       // not imported by the game; looked up for stream mode
 
 static INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 static BOOL CALLBACK resolve(PINIT_ONCE o, PVOID p, PVOID *c) {
@@ -67,6 +69,7 @@ static BOOL CALLBACK resolve(PINIT_ONCE o, PVOID p, PVOID *c) {
     if (!m) { mlog("ERROR: cannot load %s (%lu)", path, GetLastError()); return TRUE; }
 #define RESOLVE(n) real_##n = (Fn8)GetProcAddress(m, #n); if (!real_##n) mlog("ERROR: missing export " #n);
     BINK_FUNCS(RESOLVE)
+    real_BinkSetVideoOnOff = (Fn8)GetProcAddress(m, "BinkSetVideoOnOff");
     return TRUE;
 }
 static void ensure(void) { InitOnceExecuteOnce(&g_once, resolve, NULL, NULL); }
@@ -130,6 +133,12 @@ typedef struct Proxy {
     int misses, served, copied, lateWaits, forcedWaits;
     double maxLateMs;
     int countedPlaying;            // counted in g_playing (frame cap raised while > 0)
+    // stream mode: every frame (real + in-between + highlights) comes from <OFFSET>.mp4/.h.mp4,
+    // decoded ahead by mfsource.c; Bink only plays the audio (video decoding switched off)
+    int stream;
+    VSource *vs;
+    int streamTimeouts;
+    double maxStreamWait;
     // diagnostics: guard page on the first page of each set's Y plane detects when the game reads it
     volatile LONG armed[2];
     volatile LONG content[2];      // virtual frame currently stored in each set
@@ -280,22 +289,36 @@ static void copy_real(Proxy *p, uint32_t v) {
 }
 
 static Proxy *create_proxy(U real, unsigned long long offset) {
-    char path[MAX_PATH];
+    char path[MAX_PATH], mp4[MAX_PATH], hmp4[MAX_PATH];
+    snprintf(mp4, sizeof mp4, "%s\\%08llX.mp4", g_dataDir, offset);
+    snprintf(hmp4, sizeof hmp4, "%s\\%08llX.h.mp4", g_dataDir, offset);
     snprintf(path, sizeof path, "%s\\%08llX.yuv", g_dataDir, offset);
-    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (f == INVALID_HANDLE_VALUE) return NULL;
+    int stream = GetFileAttributesA(mp4) != INVALID_FILE_ATTRIBUTES;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    if (!stream) {
+        f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+        if (f == INVALID_HANDLE_VALUE) return NULL;
+    }
 
     uint32_t *rh = (uint32_t *)real;
     Proxy *p = VirtualAlloc(NULL, sizeof(Proxy), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!p) { CloseHandle(f); return NULL; }
-    p->real = real; p->offset = offset; p->file = f;
+    if (!p) { if (f != INVALID_HANDLE_VALUE) CloseHandle(f); return NULL; }
+    p->real = real; p->offset = offset; p->file = f; p->stream = stream;
     p->W = rh[0]; p->H = rh[1]; p->N = rh[2]; p->CW = (p->W + 1) / 2; p->CH = (p->H + 1) / 2;
     p->frameBytes = (size_t)p->W * p->H + 2 * (size_t)p->CW * p->CH;
-    LARGE_INTEGER sz; GetFileSizeEx(f, &sz);
-    p->count = (uint32_t)(sz.QuadPart / (LONGLONG)p->frameBytes);
-    if (p->count + 1 != p->N) {
-        mlog("ERROR: %s has %u frames, expected %u - not using it", path, p->count, p->N - 1);
-        CloseHandle(f); VirtualFree(p, 0, MEM_RELEASE); return NULL;
+    if (stream) {
+        p->count = p->N - 1;
+        p->vs = vs_open(mp4, hmp4, p->W, p->H, g_ringFrames, mlog);
+        if (!p->vs) { mlog("ERROR: cannot start decoder for %s", mp4); VirtualFree(p, 0, MEM_RELEASE); return NULL; }
+        if (real_BinkSetVideoOnOff) real_BinkSetVideoOnOff(real, 0, 0, 0, 0, 0, 0, 0);   // Bink: audio only
+        mlog("stream mode: %s (Bink video decoding %s)", mp4, real_BinkSetVideoOnOff ? "off" : "STILL ON - export missing");
+    } else {
+        LARGE_INTEGER sz; GetFileSizeEx(f, &sz);
+        p->count = (uint32_t)(sz.QuadPart / (LONGLONG)p->frameBytes);
+        if (p->count + 1 != p->N) {
+            mlog("ERROR: %s has %u frames, expected %u - not using it", path, p->count, p->N - 1);
+            CloseHandle(f); VirtualFree(p, 0, MEM_RELEASE); return NULL;
+        }
     }
     MEMORY_BASIC_INFORMATION mi;
     VirtualQuery((void *)real, &mi, sizeof mi);
@@ -385,9 +408,11 @@ static Proxy *create_proxy(U real, unsigned long long offset) {
     } else {
         mlog("WARNING: FrameBuffers pointer not found in handle header - the game may keep showing Bink's own buffers");
     }
-    p->ring = VirtualAlloc(NULL, (size_t)g_ringFrames * p->frameBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     sync_fake(p);
-    p->thread = CreateThread(NULL, 0, prefetch_thread, p, 0, NULL);
+    if (!p->stream) {
+        p->ring = VirtualAlloc(NULL, (size_t)g_ringFrames * p->frameBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        p->thread = CreateThread(NULL, 0, prefetch_thread, p, 0, NULL);
+    }
     mlog("PROXY ON offset=0x%llX %ux%u, %u frames -> %u virtual @60fps, %u in-between frames, header copy %zu bytes",
          offset, p->W, p->H, p->N, 2 * p->N - 1, p->count, p->copyLen);
     return p;
@@ -396,9 +421,14 @@ static Proxy *create_proxy(U real, unsigned long long offset) {
 static void destroy_proxy(Proxy *p) {
     p->stop = 1;
     if (p->thread) { WaitForSingleObject(p->thread, 2000); CloseHandle(p->thread); }
-    mlog("PROXY OFF offset=0x%llX: reached virtual frame %u/%u, real frames copied %d, in-between served %d, prefetch misses %d, game reads %ld, frames never read %ld",
-         p->offset, p->v, 2 * p->N - 1, p->copied, p->served, p->misses, p->reads, p->dropped);
-    CloseHandle(p->file);
+    if (p->stream)
+        mlog("PROXY OFF offset=0x%llX (stream): reached virtual frame %u/%u, frames shown %d, decoder late %d times (longest wait %.1f ms), Bink late %d times (longest %.1f ms)",
+             p->offset, p->v, 2 * p->N - 1, p->served, p->streamTimeouts, p->maxStreamWait, p->lateWaits, p->maxLateMs);
+    else
+        mlog("PROXY OFF offset=0x%llX: reached virtual frame %u/%u, real frames copied %d, in-between served %d, prefetch misses %d, game reads %ld, frames never read %ld",
+             p->offset, p->v, 2 * p->N - 1, p->copied, p->served, p->misses, p->reads, p->dropped);
+    if (p->vs) vs_close(p->vs);
+    if (p->file != INVALID_HANDLE_VALUE) CloseHandle(p->file);
     if (p->fbOff >= 0) {
         for (int s = 0; s < 2; s++) for (int pl = 0; pl < 3; pl++) if (p->ownVA[s][pl]) VirtualFree(p->mine[s][pl], 0, MEM_RELEASE);
         if (p->block[0] && g_gameFree) g_gameFree((U)p->block[0], 0, 0, 0, 0, 0, 0, 0);
@@ -735,8 +765,37 @@ static void finish_real_decode(Proxy *p) {
     p->pending = 0;
 }
 
+// stream mode: frame v (1-based) is decoded frame v-1 of the 60 fps file
+static void show_stream_frame(Proxy *p) {
+    double waited = 0;
+    LONG idx = (LONG)p->v - 1;
+    // decoder start-up (Media Foundation + D3D11) takes ~0.5 s; the first frames may wait for it
+    const uint8_t *src = vs_get(p->vs, idx, idx < 4 ? 3000 : 250, &waited);
+    if (waited > p->maxStreamWait) p->maxStreamWait = waited;
+    if (!src) {                                   // decoder failed/late: keep showing the previous frame
+        if (p->streamTimeouts++ < 20) mlog("WARN: stream frame %ld not ready (decoder %s)", idx, p->vs->failed ? "failed" : "late");
+        return;
+    }
+    if (waited > 4.0) p->streamTimeouts++;
+    int b = (int)(p->v % (uint32_t)p->nphys);
+    put_frame(p, b, src);                         // Y, Cb, Cr (same packed layout as the .yuv files)
+    if (p->hasH) {
+        const uint8_t *hs = src + p->vs->ySize + 2 * p->vs->cSize;
+        for (uint32_t r = 0; r < p->H; r++) memcpy(p->phys[b][3] + (size_t)r * p->pitchH, hs + (size_t)r * p->W, p->W);
+    }
+    publish(p, p->v, b);
+    vs_release(p->vs, idx);
+    p->served++;
+}
+
 static void complete_frame(Proxy *p) {
     if (p->published == p->v) return;
+    if (p->stream) {
+        if (p->v % 2 == 1 && p->pending) finish_real_decode(p);   // keep Bink's audio moving
+        show_stream_frame(p);
+        p->published = p->v;
+        return;
+    }
     if (p->v % 2 == 1) {
         if (p->pending) finish_real_decode(p);
         copy_real(p, p->v);
@@ -878,7 +937,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
     g_buffers = GetPrivateProfileIntA("Main", "PictureBuffers", 4, ini);
     g_raiseCap = GetPrivateProfileIntA("FrameCap", "RaiseDuringVideos", 1, ini);
     g_videoCap = GetPrivateProfileIntA("FrameCap", "VideoFrameCap", 60, ini);
-    mlog("FF16Movie60 0.10 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
+    mlog("FF16Movie60 0.11 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
          g_enabled, g_dataDir, g_buffers, g_ringFrames, g_diag, g_raiseCap, g_videoCap);
     patch_delay_iat();
     init_frame_cap();

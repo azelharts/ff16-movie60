@@ -4,8 +4,21 @@ Plays Final Fantasy XVI's pre-rendered (Bink 2, 30 fps) cutscenes at 60 fps, usi
 frames generated offline with RIFE. Personal mod for the Steam version.
 
 Status: working in-game for the first three New Game videos (60 fps confirmed, no tearing, audio in
-sync). Remaining: mild micro-stutter in heavy scenes, frame cap handling, compressed storage, and
-converting the rest of the cutscenes.
+sync, frame cap raised only while videos play). v0.11 plays every frame from pre-encoded H.264
+files decoded on the GPU, with Bink reduced to audio only (removes Bink-decode stutter; ~250 MB per
+34 s of 1440p video). Remaining: converting the rest of the cutscenes.
+
+## Data format (v0.11+)
+
+Per video, in `FF16Movie60\` next to the exe, named by archive offset:
+
+- `<OFFSET>.mp4` - all 2N-1 frames at 60 fps (real, in-between, real, ...), H.264 High, untouched
+  full-range Bink YUV (no colour conversion), made by `src/make_v60.ps1` (NVENC, `-cq 20`).
+- `<OFFSET>.h.mp4` - the matching HDR highlight plane, stored in luma.
+
+Decoded by `src/mfsource.c` (Media Foundation, DXVA hardware decode on a private D3D11 device) into
+a ring of ready frames. The older `<OFFSET>.yuv` format (raw in-between frames only, real frames
+from Bink) still works when no `.mp4` exists.
 
 ## How it works
 
