@@ -139,6 +139,8 @@ typedef struct Proxy {
     VSource *vs;
     int streamTimeouts;
     double maxStreamWait;
+    int binkBehind, binkMaxLag;    // stream mode: ticks where Bink (audio) lagged, and by how many frames
+    uint32_t finalRealFN;
     // diagnostics: guard page on the first page of each set's Y plane detects when the game reads it
     volatile LONG armed[2];
     volatile LONG content[2];      // virtual frame currently stored in each set
@@ -422,8 +424,8 @@ static void destroy_proxy(Proxy *p) {
     p->stop = 1;
     if (p->thread) { WaitForSingleObject(p->thread, 2000); CloseHandle(p->thread); }
     if (p->stream)
-        mlog("PROXY OFF offset=0x%llX (stream): reached virtual frame %u/%u, frames shown %d, decoder late %d times (longest wait %.1f ms), Bink late %d times (longest %.1f ms)",
-             p->offset, p->v, 2 * p->N - 1, p->served, p->streamTimeouts, p->maxStreamWait, p->lateWaits, p->maxLateMs);
+        mlog("PROXY OFF offset=0x%llX (stream): reached virtual frame %u/%u, frames shown %d, decoder late %d times (longest wait %.1f ms), Bink audio at real frame %u/%u, lagged %d ticks (max %d frames, never waited on)",
+             p->offset, p->v, 2 * p->N - 1, p->served, p->streamTimeouts, p->maxStreamWait, p->finalRealFN, p->N, p->binkBehind, p->binkMaxLag);
     else
         mlog("PROXY OFF offset=0x%llX: reached virtual frame %u/%u, real frames copied %d, in-between served %d, prefetch misses %d, game reads %ld, frames never read %ld",
              p->offset, p->v, 2 * p->N - 1, p->copied, p->served, p->misses, p->reads, p->dropped);
@@ -692,6 +694,7 @@ static U hook_BinkClose(U a, U b, U c, U d, U e, U f, U g, U h) {
     EnterCriticalSection(&g_pxLock);
     for (int i = 0; i < MAX_PROXIES; i++) if (g_proxies[i] == p) g_proxies[i] = NULL;
     LeaveCriticalSection(&g_pxLock);
+    p->finalRealFN = ((uint32_t *)p->real)[3];       // read before Bink frees the handle
     U r = real_BinkClose(p->real, b, c, d, e, f, g, h);
     video_ended(p);
     destroy_proxy(p);
@@ -765,6 +768,31 @@ static void finish_real_decode(Proxy *p) {
     p->pending = 0;
 }
 
+// stream mode, Bink side: Bink only produces audio now, so the game must never wait for it. v0.11
+// still blocked on late Bink decodes (up to 152 ms in heavy scenes), which made the game fall behind
+// its clock and skip frames = the remaining micro-stutter. Now we only poll Bink and let it catch up.
+static void bink_poll(Proxy *p) {
+    if (p->pending && real_BinkDoFrameAsyncWait(p->real, 0, 0, 0, 0, 0, 0, 0)) p->pending = 0;
+}
+static U bink_pump(Proxy *p, U threads, U count) {
+    bink_poll(p);
+    uint32_t realFN = ((uint32_t *)p->real)[3];
+    uint32_t want = p->v / 2 + 1;                      // real frame that should be decoding by now
+    if (want > p->N) want = p->N;
+    if (want > realFN + 1) {                           // Bink is behind: note it, it catches up 1/tick
+        p->binkBehind++;
+        if (want - realFN > (uint32_t)p->binkMaxLag) p->binkMaxLag = (int)(want - realFN);
+    }
+    if (!p->pending && realFN < want) {
+        real_BinkNextFrame(p->real, 0, 0, 0, 0, 0, 0, 0);
+        p->pending = 1;
+        U r = real_BinkDoFrameAsyncMulti(p->real, threads, count, 0, 0, 0, 0, 0);
+        sync_fake(p);
+        return r;
+    }
+    return 1;
+}
+
 // stream mode: frame v (1-based) is decoded frame v-1 of the 60 fps file
 static void show_stream_frame(Proxy *p) {
     double waited = 0;
@@ -791,7 +819,7 @@ static void show_stream_frame(Proxy *p) {
 static void complete_frame(Proxy *p) {
     if (p->published == p->v) return;
     if (p->stream) {
-        if (p->v % 2 == 1 && p->pending) finish_real_decode(p);   // keep Bink's audio moving
+        bink_poll(p);                             // never block on Bink in stream mode
         show_stream_frame(p);
         p->published = p->v;
         return;
@@ -813,6 +841,7 @@ static U hook_BinkDoFrameAsyncMulti(U a, U b, U c, U d, U e, U f, U g, U h) {
         p->started = 1; p->pending = 1;
         return real_BinkDoFrameAsyncMulti(p->real, b, c, d, e, f, g, h);
     }
+    if (p->stream) return bink_pump(p, b, c);         // audio only: advance Bink without ever waiting
     if (p->v % 2 == 0) {
         if (p->pending) {                             // game skipped ahead (catch-up): finish & account
             finish_real_decode(p);
@@ -937,7 +966,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
     g_buffers = GetPrivateProfileIntA("Main", "PictureBuffers", 4, ini);
     g_raiseCap = GetPrivateProfileIntA("FrameCap", "RaiseDuringVideos", 1, ini);
     g_videoCap = GetPrivateProfileIntA("FrameCap", "VideoFrameCap", 60, ini);
-    mlog("FF16Movie60 0.11 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
+    mlog("FF16Movie60 0.12 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
          g_enabled, g_dataDir, g_buffers, g_ringFrames, g_diag, g_raiseCap, g_videoCap);
     patch_delay_iat();
     init_frame_cap();
