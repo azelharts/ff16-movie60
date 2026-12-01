@@ -9,8 +9,10 @@ generation doesn't help with these, because they're videos, not rendered scenes.
 for 60 fps versions made offline with RIFE frame interpolation. It does that at playback, without
 touching the game's files.
 
-<!-- TODO: replace with the YouTube comparison link -->
-**Comparison (30 vs 60 fps):** coming soon
+[![30 vs 60 fps comparison on YouTube](https://i.ytimg.com/vi/3lBGXyjIwxo/maxresdefault.jpg)](https://youtu.be/3lBGXyjIwxo)
+
+**[Watch the 30 vs 60 fps comparison on YouTube](https://youtu.be/3lBGXyjIwxo)**. Left is the mod,
+right is the original. Watch at 1440p60.
 
 ## Features
 
