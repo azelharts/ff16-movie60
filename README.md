@@ -1,79 +1,151 @@
 # FF16Movie60
 
-Plays Final Fantasy XVI's pre-rendered (Bink 2, 30 fps) cutscenes at 60 fps, using in-between
-frames generated offline with RIFE. Personal mod for the Steam version.
+[![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/azelharts)
 
-Status: working in-game for the first three New Game videos (60 fps confirmed, no tearing, audio in
-sync, frame cap raised only while videos play). v0.11 plays every frame from pre-encoded H.264
-files decoded on the GPU, with Bink reduced to audio only (removes Bink-decode stutter; ~250 MB per
-34 s of 1440p video). Remaining: converting the rest of the cutscenes.
+Plays Final Fantasy XVI's pre-rendered cutscenes at 60 fps instead of 30.
 
-## Data format (v0.11+)
+The game ships about a hundred of its big cinematic scenes as 30 fps Bink videos. Real-time frame
+generation doesn't help with these, because they're videos, not rendered scenes. This mod swaps them
+for 60 fps versions made offline with RIFE frame interpolation. It does that at playback, without
+touching the game's files.
 
-Per video, in `FF16Movie60\` next to the exe, named by archive offset:
+<!-- TODO: replace with the YouTube comparison link -->
+**Comparison (30 vs 60 fps):** coming soon
 
-- `<OFFSET>.mp4` - all 2N-1 frames at 60 fps (real, in-between, real, ...), H.264 High, untouched
-  full-range Bink YUV (no colour conversion), made by `src/make_v60.ps1` (NVENC, `-cq 20`).
-- `<OFFSET>.h.mp4` - the matching HDR highlight plane, stored in luma.
+## Features
 
-Decoded by `src/mfsource.c` (Media Foundation, DXVA hardware decode on a private D3D11 device) into
-a ring of ready frames. The older `<OFFSET>.yuv` format (raw in-between frames only, real frames
-from Bink) still works when no `.mp4` exists.
+- Covers all 105 pre-rendered cutscenes: the main story, side quests and the DLC videos. Tutorial clips are left alone.
+- Game files are not modified. The mod reads separate MP4 files from a folder next to the exe.
+  Steam's "Verify integrity" won't undo it, and removing the folder brings back the original videos.
+- Raises the game's frame cap to 60 only while a converted video plays, then restores your
+  setting. You can keep playing at 30 fps + frame generation and still get 60 fps cutscenes.
+- Audio is untouched. It still comes from the original Bink video, so it stays in sync.
+- Videos without a converted file play normally.
+
+## Requirements
+
+- Final Fantasy XVI, Steam version on Windows.
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (`dinput8.dll`). If you
+  already use [FFXVIFix](https://codeberg.org/Lyall/FFXVIFix), you have it.
+- About 25 GB of free disk space for the videos.
+- A GPU that can hold 60 fps in cutscenes. The videos are decoded on the GPU (H.264).
+
+## Installation
+
+1. Download the latest release and extract `FF16Movie60.asi` and `FF16Movie60.ini` into the game
+   folder, next to `ffxvi.exe` (e.g. `steamapps\common\FINAL FANTASY XVI`).
+2. Get the converted videos into `FINAL FANTASY XVI\FF16Movie60\`. There are two ways:
+   - **Download** the video pack from Nexus Mods: <!-- TODO: Nexus link --> *(link coming soon)*
+   - **Convert them yourself** from your own copy of the game (see below).
+3. Start the game.
+
+To turn the mod off, set `Enabled = 0` in `FF16Movie60.ini` and restart the game. You can also just
+remove `FF16Movie60.asi`.
+
+### Using it with FFXVIFix
+
+The two mods work side by side. FFXVIFix's `[Cutscene Frame Generation]` and cutscene framerate
+options apply to real-time cutscenes, which this mod doesn't touch. Pre-rendered videos need the
+game to draw at 60 fps or more. This mod raises the cap for that itself (`[FrameCap]` in the ini).
+
+## Configuration
+
+`FF16Movie60.ini`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | 1 | 0 turns the mod off |
+| `DataFolder` | FF16Movie60 | Folder next to the exe holding the videos |
+| `PrefetchFrames` | 16 | Frames decoded ahead |
+| `PictureBuffers` | 4 | Picture buffers rotated per video. Fewer can cause tearing |
+| `Log` | 1 | Writes `FF16Movie60.log` next to the exe |
+| `RaiseDuringVideos` | 1 | Raise the frame cap while a converted video plays |
+| `VideoFrameCap` | 60 | The cap used during videos. Higher values are not recommended, see Known issues |
+
+Leave `Diagnostics` and `PresentHook` at 0. They are debugging switches that crash the game on
+normal setups.
+
+## Converting the videos yourself
+
+This rebuilds the same video pack from your own install. It takes several hours. A full run was about
+10 hours on an RTX 5060.
+
+You need:
+- an NVIDIA GPU (the encoder is NVENC);
+- [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) on PATH (`winget install Gyan.FFmpeg`);
+- [rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan/releases) 20221029, extracted to
+  `tools\rife\rife-ncnn-vulkan-20221029-windows`;
+- [Zig](https://ziglang.org/) to build the tools (`winget install zig.zig`).
+
+```powershell
+.\build.ps1                 # builds the mod and the helper tools into tools\
+.\src\convert_all.ps1       # converts every cutscene into <game>\FF16Movie60\
+```
+
+The script finds the game through Steam. If it can't, pass
+`-GameDir 'D:\Games\FINAL FANTASY XVI'`. It can be stopped and started again: finished videos are
+checked and skipped. Progress goes to `work\convert_all.log`. Don't play the game while it runs,
+because it uses the whole GPU.
+
+## Known issues
+
+- There's a slight micro-stutter in the heaviest part of the opening battle (Phoenix vs Ifrit). The
+  game itself drops a few video frames there. The original 30 fps video does the same.
+- `VideoFrameCap` above 60 makes things worse. The video decoder falls behind.
+- Videos are matched by their position inside the game's archives. If a game patch repacks the
+  archives, the converted files stop matching and the original 30 fps videos play instead (nothing
+  breaks).
+- Only tested at 2560x1440. All the videos are 1440p.
+
+## Tested on
+
+Windows 11, RTX 5060 8 GB, Ryzen 7 5700X, 32 GB RAM, 2560x1440. Game version 1.03 (Steam build
+17373708), FFXVIFix 0.8.5, Ultimate ASI Loader 8.2.0.
 
 ## How it works
 
-- `ffxvi.exe` delay-loads `bink2w64.dll`. `FF16Movie60.asi` (loaded by Ultimate ASI Loader) replaces
-  the 19 delay-import slots with wrappers. Videos without a prepared frame file pass straight through.
-- The game identifies a video only by `BinkSetFileOffset(<archive offset>)` + `BinkOpen(<file handle>)`.
-  If `FF16Movie60\<OFFSET>.yuv` exists next to the exe, the video is proxied:
-  - the game gets a fake HBINK reporting 60 fps and 2N-1 frames; its movie loop paces by that rate;
-  - the real Bink still decodes at 30 fps (so its own audio stays in sync), started one tick early so
-    each decode gets ~33 ms;
-  - the game's `FrameBuffers` pointer (HBINK+0xB0) is redirected to our planes (Y, Cb, Cr and the HDR
-    highlight plane H), rotated over 4 physical buffers allocated through the game's own allocator.
-- Each tick the game does `Wait -> Next -> DoAsync -> upload FrameBuffers[cur]`, so frames are
-  completed and published at `Wait`.
+`ffxvi.exe` delay-loads `bink2w64.dll`, and the mod replaces the game's 19 Bink imports with its own
+wrappers. When the game opens a video, it's identified by its archive offset. If
+`FF16Movie60\<OFFSET>.mp4` exists:
 
-### Findings that mattered (see comments in `src/FF16Movie60.c`)
+- the game gets a stand-in video handle that reports 60 fps and twice the frame count, and its movie
+  loop paces itself by that;
+- frames come from the MP4, decoded with Media Foundation on the GPU, into picture buffers the game
+  uploads like normal Bink frames;
+- the real Bink video keeps running with video decoding off, as the audio source;
+- `<OFFSET>.h.mp4` carries Bink 2's extra HDR highlight plane, which the game also reads.
 
-| Symptom | Cause |
-|---|---|
-| Duplicated frames in decoder | Bink alternates plane sets by frame number; the `cur` field must be tracked |
-| Wrong colours | Plane order is Y, Cb, Cr; data is full range (the game does its own colour processing) |
-| Still 30 fps in-game | Game reads planes via HBINK+0xB0 (not the GetFrameBuffersInfo copy) and uploads after DoAsync |
-| Crash `0xC0000409` | Writing more than Bink's 264-byte FrameBuffers struct into the game's stack buffer |
-| Tearing | Bink's 5th "H" (HDR highlight) plane was left pointing at Bink's live buffer |
-| Needs 60 fps render | The game draws videos at its normal frame cap; a 30 cap shows every other frame |
-
-## Layout
+The interpolation runs on the raw YUV data from the game's own Bink decoder, and the MP4s keep that
+data full range with no colour conversion. In-game colours therefore match the original videos.
 
 | Path | What |
 |---|---|
 | `src/FF16Movie60.c` | The mod |
-| `src/harness.c` | Drives the mod exactly like the game's movie loop, outputs uploaded frames |
-| `src/bk2dec.c` | Decodes Bink 2 to raw YUV with the game's own `bink2w64.dll` |
-| `src/make_i60.ps1` | Builds the in-between frame file for one video (decode -> RIFE -> raw yuv420p) |
-| `src/BinkTrace.c` | Passive logger of the game's Bink calls (research tool) |
-| `src/fbprobe.c`, `src/impdump.c` | Research tools (frame buffer layout, import table) |
-| `src/disasm.py`, `src/binkcalls.py`, `src/callers.py` | Disassembly helpers (capstone + pefile) |
-| `tools/*.ini` | Config files installed next to the game exe |
-| `bk2_info.csv` | Index of the game's Bink videos (archive, offset, size, resolution, frames) |
+| `src/mfsource.c` | MP4 decoder (Media Foundation + D3D11) |
+| `src/convert_all.ps1` | Converts every cutscene |
+| `src/make_v60.ps1`, `src/make_i60.ps1` | Converts one video (decode, RIFE, encode) |
+| `src/bk2dec.c`, `src/seq60.c` | Bink decoding through the game's DLL, frame sequencing |
+| `src/harness.c` | Replays the game's movie loop outside the game, for testing |
+| `src/BinkTrace.c`, `src/fbprobe.c`, `src/impdump.c`, `src/*.py` | Research tools used to work out the game's video code |
+| `bk2_info.csv` | Index of the game's Bink videos (archive, offset, resolution, frames) |
 
-## Build
+## Credits
 
-```powershell
-winget install zig.zig
-.\build.ps1
-```
+- [RIFE](https://github.com/hzwer/ECCV2022-RIFE) and
+  [rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan) for frame interpolation.
+- [FFmpeg](https://ffmpeg.org/) for encoding.
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for loading the mod.
+- [FFXVIFix](https://codeberg.org/Lyall/FFXVIFix) by Lyall. The game's frame-limit function is
+  located with the same byte pattern FFXVIFix uses.
+- tenshiken's [60 fps Pre-Rendered cutscenes](https://www.nexusmods.com/finalfantasy16/mods/84),
+  an earlier take on the same idea that replaces the game's archives instead.
 
-Generating frame data also needs FFmpeg (`winget install Gyan.FFmpeg`), rife-ncnn-vulkan
-(github.com/nihui/rife-ncnn-vulkan, extracted to `tools\rife\`), and the video extracted from the
-game's `.pac` archive (offsets in `bk2_info.csv`).
+## License
 
-## Install
+The code is MIT licensed, see [LICENSE](LICENSE). Final Fantasy XVI and its videos belong to Square
+Enix. No game files are included in this repository.
 
-Copy `tools\FF16Movie60.asi` and `tools\FF16Movie60.ini` into the game folder (next to `ffxvi.exe`,
-with Ultimate ASI Loader present), and put generated `<OFFSET>.yuv` files in `FF16Movie60\` there.
-Do not install `BinkTrace.asi` at the same time (both hook the same imports).
+## Support
 
-The game's frame cap must be at least 60 while these videos play.
+If this mod made the cutscenes nicer for you, you can buy me a coffee on
+[Ko-fi](https://ko-fi.com/azelharts).
