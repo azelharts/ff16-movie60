@@ -1,4 +1,4 @@
-# FF16Movie60
+# FF16Movie60: 60 FPS pre-rendered cutscenes mod for Final Fantasy XVI
 
 [![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/azelharts)
 
