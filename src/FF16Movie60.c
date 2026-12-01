@@ -966,7 +966,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
     g_buffers = GetPrivateProfileIntA("Main", "PictureBuffers", 4, ini);
     g_raiseCap = GetPrivateProfileIntA("FrameCap", "RaiseDuringVideos", 1, ini);
     g_videoCap = GetPrivateProfileIntA("FrameCap", "VideoFrameCap", 60, ini);
-    mlog("FF16Movie60 0.12 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
+    mlog("FF16Movie60 1.0 loaded. enabled=%d data=%s buffers=%d prefetch=%d diagnostics=%d raiseCap=%d videoCap=%d",
          g_enabled, g_dataDir, g_buffers, g_ringFrames, g_diag, g_raiseCap, g_videoCap);
     patch_delay_iat();
     init_frame_cap();

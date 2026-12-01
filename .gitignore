@@ -10,6 +10,8 @@ config.xml.backup*
 tools/*
 !tools/FF16Movie60.ini
 !tools/FF16BinkTrace.ini
+!tools/How to install.txt
+dist/
 *.exe
 *.asi
 *.dll

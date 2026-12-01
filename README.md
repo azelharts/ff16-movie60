@@ -24,23 +24,63 @@ touching the game's files.
 
 ## Requirements
 
-- Final Fantasy XVI, Steam version on Windows.
-- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (`dinput8.dll`). If you
-  already use [FFXVIFix](https://codeberg.org/Lyall/FFXVIFix), you have it.
+- Final Fantasy XVI, Steam version, on Windows.
 - About 25 GB of free disk space for the videos.
-- A GPU that can hold 60 fps in cutscenes. The videos are decoded on the GPU (H.264).
+- A PC that runs the game at 60 fps during cutscenes. The videos are decoded on the graphics card.
 
 ## Installation
 
-1. Download the latest release and extract `FF16Movie60.asi` and `FF16Movie60.ini` into the game
-   folder, next to `ffxvi.exe` (e.g. `steamapps\common\FINAL FANTASY XVI`).
-2. Get the converted videos into `FINAL FANTASY XVI\FF16Movie60\`. There are two ways:
-   - **Download** the video pack from Nexus Mods: <!-- TODO: Nexus link --> *(link coming soon)*
-   - **Convert them yourself** from your own copy of the game (see below).
-3. Start the game.
+You need two downloads: the **mod** (small) and the **video pack** (about 25 GB).
 
-To turn the mod off, set `Enabled = 0` in `FF16Movie60.ini` and restart the game. You can also just
-remove `FF16Movie60.asi`.
+**1. Download the mod.** On the right side of this page, under **Releases**, click the latest
+version and download `FF16Movie60-v1.0.zip`. Don't use the green "Code" button; that's the source
+code, not the mod.
+
+**2. Open the game folder.** In Steam, right-click **FINAL FANTASY XVI** → **Manage** →
+**Browse local files**. A folder opens that contains `ffxvi.exe`.
+
+**3. Copy the mod files in.** Open the zip and drag these three files into that folder:
+
+```
+FF16Movie60.asi
+FF16Movie60.ini
+dinput8.dll
+```
+
+If Windows asks whether to replace `dinput8.dll`, you already have it from another mod, such as
+FFXVIFix. Choose **Skip**; yours works too.
+
+**4. Add the videos.** Download the video pack from Nexus Mods: <!-- TODO: Nexus link -->
+*(link coming soon)*. Extract it into the same game folder. Afterwards it should look like this:
+
+```
+FINAL FANTASY XVI\
+├── ffxvi.exe
+├── dinput8.dll
+├── FF16Movie60.asi
+├── FF16Movie60.ini
+└── FF16Movie60\
+    ├── 00000578.mp4
+    ├── 00000578.h.mp4
+    └── ... (210 files)
+```
+
+You can also make the videos yourself from your own copy of the game instead of downloading them.
+See [Converting the videos yourself](#converting-the-videos-yourself).
+
+**5. Play.** Start the game as usual. To check it works, watch a pre-rendered cutscene; the opening
+battle of a New Game is one. Then open `FF16Movie60.log` in the game folder with Notepad. A line
+with `PROXY ON` means the 60 fps video played. If there's no log file at all, the mod didn't load:
+check that `dinput8.dll` is in the folder.
+
+### Turning it off or uninstalling
+
+- **Off:** open `FF16Movie60.ini` with Notepad, change `Enabled = 1` to `Enabled = 0`, save, and
+  restart the game.
+- **Uninstall:** delete `FF16Movie60.asi`, `FF16Movie60.ini`, `FF16Movie60.log` and the
+  `FF16Movie60` folder. Only delete `dinput8.dll` if no other mod uses it.
+
+The mod doesn't change any game files, so there's nothing else to undo.
 
 ### Using it with FFXVIFix
 
@@ -134,7 +174,9 @@ data full range with no colour conversion. In-game colours therefore match the o
 - [RIFE](https://github.com/hzwer/ECCV2022-RIFE) and
   [rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan) for frame interpolation.
 - [FFmpeg](https://ffmpeg.org/) for encoding.
-- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for loading the mod.
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG for
+  loading the mod. Version 8.2.0 (`dinput8.dll`) is included in the release zip under its MIT
+  license.
 - [FFXVIFix](https://codeberg.org/Lyall/FFXVIFix) by Lyall. The game's frame-limit function is
   located with the same byte pattern FFXVIFix uses.
 - tenshiken's [60 fps Pre-Rendered cutscenes](https://www.nexusmods.com/finalfantasy16/mods/84),

@@ -1,0 +1,35 @@
+FF16Movie60 - 60 fps pre-rendered cutscenes for Final Fantasy XVI
+https://github.com/azelharts/ff16-movie60
+
+HOW TO INSTALL
+
+1. Open the game folder: in Steam, right-click FINAL FANTASY XVI > Manage > Browse local files.
+   It's the folder that contains ffxvi.exe.
+
+2. Copy every file from this zip into that folder:
+     FF16Movie60.asi
+     FF16Movie60.ini
+     dinput8.dll
+   If Windows asks about replacing dinput8.dll (you already use FFXVIFix or another mod),
+   choose "Skip". The one you have works too.
+
+3. Download the video pack (link on the GitHub page) and extract it into the same folder.
+   When you're done there must be a folder named FF16Movie60 next to ffxvi.exe, full of .mp4 files:
+     FINAL FANTASY XVI\FF16Movie60\00000578.mp4
+     FINAL FANTASY XVI\FF16Movie60\00000578.h.mp4
+     ...
+
+4. Start the game. That's it.
+
+IS IT WORKING?
+After starting the game, a file named FF16Movie60.log appears in the game folder.
+Watch a pre-rendered cutscene (the opening battle of a New Game is one), then open the log
+with Notepad. If it contains a line with "PROXY ON", the 60 fps video was used.
+If the log doesn't exist at all, the mod wasn't loaded: check that dinput8.dll is in the folder.
+
+TURN IT OFF
+Open FF16Movie60.ini with Notepad, change "Enabled = 1" to "Enabled = 0", save, restart the game.
+
+UNINSTALL
+Delete FF16Movie60.asi, FF16Movie60.ini, FF16Movie60.log and the FF16Movie60 folder.
+Delete dinput8.dll only if no other mod (such as FFXVIFix) needs it.
