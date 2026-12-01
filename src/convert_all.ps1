@@ -3,10 +3,12 @@
 # count) are skipped, and results are only moved into the game folder once complete.
 #   .\src\convert_all.ps1                 # everything left
 #   .\src\convert_all.ps1 -Limit 1        # just the next one (test)
-param([int] $Limit = 0, [string] $Only = '')
+#   .\src\convert_all.ps1 -GameDir 'D:\Games\FINAL FANTASY XVI'   # if the game isn't found
+param([int] $Limit = 0, [string] $Only = '', [string] $GameDir)
 $ErrorActionPreference = 'Stop'
 $proj = Split-Path $PSScriptRoot -Parent
-$game = 'F:\SteamLibrary\steamapps\common\FINAL FANTASY XVI'
+. "$PSScriptRoot\gamedir.ps1"
+$game = Find-GameDir $GameDir
 $dest = "$game\FF16Movie60"
 $work = "$proj\work\batch"
 $log  = "$proj\work\convert_all.log"
@@ -49,7 +51,7 @@ foreach ($v in $todo) {
         } finally { $src.Close() }
 
         $t = [Diagnostics.Stopwatch]::StartNew()
-        & "$PSScriptRoot\make_v60.ps1" -Bk2 $bk2 -OutBase "$work\$hex" -Width ([int]$v.W) -Height ([int]$v.H) -Quality 20 | Out-Null
+        & "$PSScriptRoot\make_v60.ps1" -Bk2 $bk2 -OutBase "$work\$hex" -Width ([int]$v.W) -Height ([int]$v.H) -Quality 20 -GameDir $game | Out-Null
         $want = 2 * [int]$v.Frames - 1
         $got = Frames "$work\$hex.mp4"; $gotH = Frames "$work\$hex.h.mp4"
         if ($got -ne $want -or $gotH -ne $want) { throw "frame count $got/$gotH, expected $want" }

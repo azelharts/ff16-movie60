@@ -5,12 +5,14 @@
 param(
     [Parameter(Mandatory)] [string] $Bk2,
     [Parameter(Mandatory)] [string] $OutFile,
-    [int] $Width = 2560, [int] $Height = 1440
+    [int] $Width = 2560, [int] $Height = 1440,
+    [string] $GameDir                                  # default: found automatically (gamedir.ps1)
 )
 $ErrorActionPreference = 'Stop'
 $proj = Split-Path $PSScriptRoot -Parent
 $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')
-$dll  = 'F:\SteamLibrary\steamapps\common\FINAL FANTASY XVI\bink2w64.dll'
+. "$PSScriptRoot\gamedir.ps1"
+$dll  = Join-Path (Find-GameDir $GameDir) 'bink2w64.dll'
 $rife = "$proj\tools\rife\rife-ncnn-vulkan-20221029-windows"
 $work = "$proj\work\$([IO.Path]::GetFileNameWithoutExtension($Bk2))"
 $in = "$work\in"; $out = "$work\out"

@@ -8,19 +8,22 @@ param(
     [Parameter(Mandatory)] [string] $OutBase,          # e.g. ...\FF16Movie60\9A3B2A7D  (no extension)
     [string] $InBetween,
     [int] $Width = 2560, [int] $Height = 1440,
-    [int] $Quality = 16                                # NVENC constant-quality value (lower = better)
+    [int] $Quality = 16,                               # NVENC constant-quality value (lower = better)
+    [string] $GameDir                                  # default: found automatically (gamedir.ps1)
 )
 $ErrorActionPreference = 'Stop'
 $proj = Split-Path $PSScriptRoot -Parent
 $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')
-$dll = 'F:\SteamLibrary\steamapps\common\FINAL FANTASY XVI\bink2w64.dll'
+. "$PSScriptRoot\gamedir.ps1"
+$GameDir = Find-GameDir $GameDir
+$dll = Join-Path $GameDir 'bink2w64.dll'
 $size = "${Width}x${Height}"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 
 $tempMid = $null
 if (-not $InBetween) {
     $tempMid = "$proj\work\$([IO.Path]::GetFileNameWithoutExtension($Bk2)).mid.yuv"
-    & "$PSScriptRoot\make_i60.ps1" -Bk2 $Bk2 -OutFile $tempMid -Width $Width -Height $Height
+    & "$PSScriptRoot\make_i60.ps1" -Bk2 $Bk2 -OutFile $tempMid -Width $Width -Height $Height -GameDir $GameDir
     $InBetween = $tempMid
 }
 New-Item -ItemType Directory -Force (Split-Path $OutBase) | Out-Null
