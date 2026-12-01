@@ -52,8 +52,21 @@ dinput8.dll
 If Windows asks whether to replace `dinput8.dll`, you already have it from another mod, such as
 FFXVIFix. Choose **Skip**; yours works too.
 
-**4. Add the videos.** Download the video pack from Nexus Mods: <!-- TODO: Nexus link -->
-*(link coming soon)*. Extract it into the same game folder. Afterwards it should look like this:
+**4. Add the videos.** Download all five parts of the video pack (about 25 GB in total):
+
+| Part | Size |
+|---|---|
+| [Part 1 of 5](https://pub-52d97fae402f46df96daafc6b43f9385.r2.dev/FF16Movie60-videos-part1of5.zip) | 5.0 GB |
+| [Part 2 of 5](https://pub-52d97fae402f46df96daafc6b43f9385.r2.dev/FF16Movie60-videos-part2of5.zip) | 4.9 GB |
+| [Part 3 of 5](https://pub-52d97fae402f46df96daafc6b43f9385.r2.dev/FF16Movie60-videos-part3of5.zip) | 5.1 GB |
+| [Part 4 of 5](https://pub-52d97fae402f46df96daafc6b43f9385.r2.dev/FF16Movie60-videos-part4of5.zip) | 5.2 GB |
+| [Part 5 of 5](https://pub-52d97fae402f46df96daafc6b43f9385.r2.dev/FF16Movie60-videos-part5of5.zip) | 4.6 GB |
+
+Each part is a normal zip that works on its own. If one download fails, download only that part
+again. Extract every part into the game folder: right-click the zip → **Extract All…** → **Browse**,
+pick the `FINAL FANTASY XVI` folder, then click **Extract**. Check the path before you click
+Extract: Windows adds the zip's name at the end, so delete that part if it's there. The zips
+already contain the `FF16Movie60` folder. Afterwards it should look like this:
 
 ```
 FINAL FANTASY XVI\
